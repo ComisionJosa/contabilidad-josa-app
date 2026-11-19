@@ -883,6 +883,9 @@
       <div><label>Premio de bingo (€)</label><input type="number" id="cjPremBingo" min="0" step="0.01" inputmode="decimal" placeholder="0"></div>
     </div>
   </div>
+  <div id="cjRifaW" style="display:none;margin-top:10px">
+    <div class="field"><label>🎁 Lo que ha costado el premio que se rifa (€)</label><input type="number" id="cjRifaCoste" min="0" step="0.01" inputmode="decimal" placeholder="Ej: 120 (la cesta)"></div>
+  </div>
   <div class="cj-res" id="cjRes"></div>
   <div class="field" style="margin-top:10px"><label>Nota (opcional)</label><input type="text" id="cjNota" placeholder="Quién la ha contado, incidencias…"></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal('cajaModal')">Cancelar</button><button class="primary" id="cjGuardar">Guardar</button></div>
@@ -2273,7 +2276,7 @@ function notasCuentas(c,f,gas){
   const ks=cajasDe(c.id).filter(k=>k.fiestaId===f.id), fds=fondosDe(c.id).filter(x=>x.fiestaId===f.id);
   fds.forEach(x=>n.push(`Fondo de cambio «${x.nombre||'Cambio'}»: se sacaron ${money(fdImporte(x))} del banco${x.devuelto?' · devuelto'+(x.devueltoEl?' el '+fmtFecha(x.devueltoEl):''):' · sin devolver todavía'}.${x.nota?' '+x.nota:''}`));
   if(ks.length){
-    let tot=0; ks.forEach(k=>{ const r=cjCalc(k); tot+=r.fin; n.push(`Caja «${k.nombre||'Caja'}»: cambio al empezar ${money(r.ini)} · al cerrar ${money(r.fin)} → cobrado ${money(r.recaudado)}${r.tipo==='bingo'?` (bingo: se vendieron ${money(r.ventas)} en cartones y se pagaron ${money(r.premios)} en premios, línea ${money(r.premLinea)} y bingo ${money(r.premBingo)})`:''}.`); });
+    let tot=0; ks.forEach(k=>{ const r=cjCalc(k); tot+=r.fin; n.push(`Caja «${k.nombre||'Caja'}»: cambio al empezar ${money(r.ini)} · al cerrar ${money(r.fin)} → cobrado ${money(r.recaudado)}${r.tipo==='bingo'?` (bingo: se vendieron ${money(r.ventas)} en cartones y se pagaron ${money(r.premios)} en premios, línea ${money(r.premLinea)} y bingo ${money(r.premBingo)})`:''}${r.tipo==='rifa'&&r.costePremio?` (rifa: el premio costó ${money(r.costePremio)}, beneficio ${money(r.beneficio)})`:''}.`); });
     n.push(`En total, en las cajas había ${money(r2(tot))} al cerrar. Los ingresos de cada caja son lo contado menos su cambio inicial.`);
   }
   const pend=gas.filter(m=>(m.estadoPago||'pagado')!=='pagado'); if(pend.length) n.push(`Falta por pagar ${money(pend.reduce((t,m)=>t+(+m.importe||0)-pagadoDe(m),0))}: ${pend.map(m=>m.concepto||'(sin concepto)').join(', ')}.`);
@@ -3032,6 +3035,8 @@ function cjCalc(k){
   const premLinea=tipo==='bingo'?Math.max(0,parseFloat(k.premioLinea)||0):0, premBingo=tipo==='bingo'?Math.max(0,parseFloat(k.premioBingo)||0):0;
   const premios=r2(premLinea+premBingo);
   const recaudado=r2(fin-ini), ventas=r2(recaudado+premios), barra=tipo==='tickets'?0:r2(recaudado-tickets);
+  // Rifa: el premio (cesta…) se compra aparte y va como gasto; aquí solo sirve para ver el beneficio
+  const costePremio=tipo==='rifa'?Math.max(0,parseFloat(k.costePremio)||0):0, beneficio=tipo==='rifa'?r2(barra-costePremio):barra;
   const desc=tipo==='tickets'?Math.round((recaudado-tickets)*100)/100:0;
   // lo ya apuntado: desde la caja, y (en cajas de tickets) lo que se pasó antes desde sus listados
   const pasadoLs=tipo==='tickets'?db.movimientos.filter(m=>m.listadoId&&(k.listados||[]).includes(m.listadoId)).reduce((t,m)=>t+(+m.importe||0),0):0;
@@ -3039,7 +3044,7 @@ function cjCalc(k){
   const debe=tipo==='tickets'?recaudado:barra, falta=Math.round((debe-apuntado)*100)/100;
   let estado='abierta';
   if(contada) estado=apuntado>0&&Math.abs(falta)<0.01?'apuntada':'contada';
-  return {tipo,ini,fin,tickets,recaudado,barra,desc,apuntado,falta,contada,estado,premLinea,premBingo,premios,ventas};
+  return {tipo,ini,fin,tickets,recaudado,barra,desc,apuntado,falta,contada,estado,premLinea,premBingo,premios,ventas,costePremio,beneficio};
 }
 const CJ_EST={abierta:'🟢 Abierta · falta contar al cerrar',contada:'🔴 Contada · falta apuntar el ingreso',apuntada:'✅ Apuntada en Movimientos',cuadra:'✅ Cuadra con los listados',descuadre:'⚠️ No cuadra'};
 const descTxt=d=>Math.abs(d)<0.01?'Cuadra':(d>0?'Sobran '+money(d):'Faltan '+money(-d));
@@ -3060,7 +3065,7 @@ function renderCajas(){
     <li><b>🎟️ Caja de tickets</b>: lo cobrado (al cerrar − cambio) se compara con lo que marcan los 📋 Listados (te dice si <b>cuadra</b>, sobra o falta; puede sobrar si se apuntó gente allí mismo). El ingreso se apunta desde la caja con <b>💶 Apuntar ingreso de tickets</b>: lo cobrado entero.</li>
     <li><b>🍺 Caja de barra</b>: al cerrar − cambio = <b>lo que ha hecho la barra</b>. Pulsa <b>💶 Apuntar ingreso de barra</b> y queda en Movimientos.</li>
     <li><b>🎱 Caja de bingo</b> (la litrona): lleva el cambio y lo que se vende de cartones. Los premios de <b>línea</b> y de <b>bingo</b> se pagan de ahí mismo: apúntalos en la caja. Al cerrar − cambio = <b>lo que le queda a la comisión</b>; el programa te dice también cuánto se vendió.</li>
-    <li><b>🎁 Caja de rifa</b>: igual que la barra. Al cerrar − cambio = lo que ha hecho la rifa. El premio (jamón, cesta…) se apunta aparte como gasto.</li>
+    <li><b>🎁 Caja de rifa</b>: igual que la barra. Al cerrar − cambio = lo vendido en papeletas (es el ingreso). Pon lo que costó el premio (la cesta, el jamón…) y te dice el <b>beneficio</b>. El premio se apunta aparte como gasto cuando se compra.</li>
     <li>Al acabar las fiestas, el fondo vuelve al banco: pulsa <b>🏦 Devuelto al banco</b>.</li></ol></details>`;
   // Fondos de cambio
   const fdCard=f=>{ const r=fdCalc(f);
@@ -3081,9 +3086,9 @@ function renderCajas(){
     </div>`; };
   html+=fds.map(fdCard).join('');
   if(!ksAll.length&&!fdsT.length){ content.innerHTML=html+`<div class="card empty">Todavía no hay ninguna caja.${ro?'':'<br><button class="primary" style="margin-top:12px" onclick="openCaja()">+ Nueva caja</button>'}</div>`; return; }
-  const tot={}; ks.forEach(k=>{ const r=cjCalc(k); if(!r.contada) return; const t=tot[r.tipo]||(tot[r.tipo]={v:0,n:0,prem:0}); t.v+=r.tipo==='tickets'?r.recaudado:r.barra; t.prem+=r.premios; t.n++; });
+  const tot={}; ks.forEach(k=>{ const r=cjCalc(k); if(!r.contada) return; const t=tot[r.tipo]||(tot[r.tipo]={v:0,n:0,prem:0}); t.v+=r.tipo==='tickets'?r.recaudado:r.barra; t.prem+=r.premios; t.cost=(t.cost||0)+r.costePremio; t.n++; });
   const pillTxt={tickets:'Tickets cobrados en cajas',barra:'Barras',bingo:'Bingo (después de premios)',rifa:'Rifas'};
-  const pills=Object.keys(CJ_TIPOS).filter(t=>tot[t]).map(t=>`<span class="pill">${CJ_TIPOS[t].emo} ${pillTxt[t]}: <b>${money(Math.round(tot[t].v*100)/100)}</b> (${tot[t].n})${t==='bingo'&&tot[t].prem?` · premios ${money(Math.round(tot[t].prem*100)/100)}`:''}</span>`).join('');
+  const pills=Object.keys(CJ_TIPOS).filter(t=>tot[t]).map(t=>`<span class="pill">${CJ_TIPOS[t].emo} ${pillTxt[t]}: <b>${money(Math.round(tot[t].v*100)/100)}</b> (${tot[t].n})${t==='bingo'&&tot[t].prem?` · premios ${money(Math.round(tot[t].prem*100)/100)}`:''}${t==='rifa'&&tot[t].cost?` · beneficio ${money(Math.round((tot[t].v-tot[t].cost)*100)/100)}`:''}</span>`).join('');
   if(pills) html+=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${pills}</div>`;
   const cjCard=k=>{ const r=cjCalc(k), fd=(db.fondos||[]).find(f=>f.id===k.fondoId);
     const nums=r.tipo==='tickets'
@@ -3097,6 +3102,8 @@ function renderCajas(){
          ${r.tickets?`<div class="cj-num"><div class="l">🎟️ Tickets</div><div class="v">${money(r.tickets)}</div></div>`:''}
          ${r.tipo==='bingo'?`<div class="cj-num"><div class="l">🏆 Premios (línea ${money(r.premLinea)} · bingo ${money(r.premBingo)})</div><div class="v">${money(r.premios)}</div></div>
          <div class="cj-num"><div class="l">🎫 Vendido</div><div class="v">${r.contada?money(r.ventas):'—'}</div></div>`:''}
+         ${r.tipo==='rifa'&&r.costePremio?`<div class="cj-num"><div class="l">🎁 Coste del premio</div><div class="v">${money(r.costePremio)}</div></div>
+         <div class="cj-num ${r.beneficio>=0?'ok':'mal'}"><div class="l">📈 Beneficio</div><div class="v">${r.contada?money(r.beneficio):'—'}</div></div>`:''}
          <div class="cj-num barra"><div class="l">${cjTipoDe(k).emo} ${r.tipo==='bingo'?'Para la comisión':cjTipoDe(k).nom}</div><div class="v">${r.contada?money(r.barra):'—'}</div></div>`;
     return `<div class="cj-card">
       <div><h3>${cjTipoDe(k).emo} ${esc(k.nombre||'Caja')}</h3><div class="meta">${esc(fNom(k.fiestaId))}${k.fecha?' · 📅 '+fmtFecha(k.fecha):''}${fd?' · cambio de 👜 '+esc(fd.nombre||'fondo'):''}${k.nota?' · '+esc(k.nota):''}</div></div>
@@ -3191,7 +3198,7 @@ function openCaja(id){
   cp.innerHTML='<option value="">📋 Copiar el cambio de otra caja…</option>'+otras.map(x=>`<option value="${x.id}">${esc(x.nombre||'Caja')}${x.fecha?' ('+fmtFecha(x.fecha)+')':''} · ${money(cjTotal(x.inicio))}</option>`).join('');
   cp.style.display=otras.length?'':'none';
   cp.onchange=()=>{ const o=(db.cajas||[]).find(x=>x.id===cp.value); if(o){ cjDraft.inicio=JSON.parse(JSON.stringify(o.inicio||{})); cjPintarFilas(); } cp.value=''; };
-  [['cjPremLinea','premioLinea'],['cjPremBingo','premioBingo']].forEach(([el,campo])=>{ const i=document.getElementById(el);
+  [['cjPremLinea','premioLinea'],['cjPremBingo','premioBingo'],['cjRifaCoste','costePremio']].forEach(([el,campo])=>{ const i=document.getElementById(el);
     i.value=cjDraft[campo]?cjDraft[campo]:''; i.oninput=()=>{ const v=Math.max(0,parseFloat(i.value)||0); if(v) cjDraft[campo]=Math.round(v*100)/100; else delete cjDraft[campo]; cjActualizar(); }; });
   document.querySelectorAll('#cjTipo button').forEach(b=>b.onclick=()=>{ cjDraft.tipo=b.dataset.t; cjPintarTipo(); });
   cjPintarFilas(); cjPintarTipo();
@@ -3202,6 +3209,7 @@ function cjPintarTipo(){
   document.querySelectorAll('#cjTipo button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   document.getElementById('cjNombre').placeholder=({tickets:'Ej: Tickets en la plaza (viernes)',barra:'Ej: Barra Halloween (sábado noche)',bingo:'Ej: Bingo San Roque (domingo)',rifa:'Ej: Rifa del jamón'})[t]||'';
   document.getElementById('cjBingoW').style.display=t==='bingo'?'':'none';
+  document.getElementById('cjRifaW').style.display=t==='rifa'?'':'none';
   cjPintarListados(); cjActualizar();
 }
 function cjPintarFilas(){
@@ -3234,6 +3242,13 @@ function cjActualizar(){
        <div class="muted" style="display:block">Se vendieron <b>${money(r.ventas)}</b> en cartones y se pagaron <b>${money(r.premios)}</b> en premios (línea ${money(r.premLinea)} + bingo ${money(r.premBingo)}).</div>
        ${!r.premios?'<div style="color:var(--x-rojo);display:block">⚠️ No has puesto los premios: si se pagaron, apúntalos arriba.</div>':''}
        ${r.barra<0?'<div style="color:var(--x-rojo);display:block">⚠️ Sale negativo: revisa el recuento y los premios.</div>':''}`;
+  else if(r.tipo==='rifa') h=`<div><span>🔴 Al cerrar</span><b>${money(r.fin)}</b></div>
+       <div><span>− Cambio (vuelve a la bolsa)</span><b>${money(-r.ini)}</b></div>
+       <div><span>= Vendido en papeletas (es el ingreso)</span><b>${money(r.barra)}</b></div>
+       <div><span>− Lo que costó el premio</span><b>${r.costePremio?money(-r.costePremio):'—'}</b></div>
+       <div class="tot" style="color:${r.beneficio>=0?'var(--green)':'var(--x-rojo)'}"><span>🎁 Beneficio de la rifa</span><span>${r.costePremio?money(r.beneficio):'—'}</span></div>
+       <div class="muted" style="display:block">${r.costePremio?'El premio se apunta aparte como gasto cuando se compra.':'Pon arriba lo que costó el premio para ver el beneficio.'}</div>
+       ${r.barra<0?'<div style="color:var(--x-rojo);display:block">⚠️ Sale negativo: revisa el recuento.</div>':''}`;
   else if(r.tipo==='tickets') h=`<div><span>🔴 Al cerrar</span><b>${money(r.fin)}</b></div>
        <div><span>− Cambio (vuelve a la bolsa)</span><b>${money(-r.ini)}</b></div>
        <div><span>= Cobrado en la caja</span><b>${money(r.recaudado)}</b></div>
@@ -3254,7 +3269,7 @@ document.getElementById('cjGuardar').onclick=()=>{
   const nombre=document.getElementById('cjNombre').value.trim()||(cjTipoDe(cjDraft).nom+(f?' '+f.nombre:''));
   const bingo=cjDraft.tipo==='bingo';
   const data={nombre,tipo:cjDraft.tipo,fondoId:cjDraft.fondoId||'',fiestaId:fid,fecha:document.getElementById('cjFecha').value,nota:document.getElementById('cjNota').value.trim(),inicio:cjDraft.inicio,fin:cjDraft.fin,
-    listados:cjConListados(cjDraft.tipo)?cjDraft.listados:[],premioLinea:bingo?(cjDraft.premioLinea||0):undefined,premioBingo:bingo?(cjDraft.premioBingo||0):undefined,mod:new Date().toISOString()};
+    listados:cjConListados(cjDraft.tipo)?cjDraft.listados:[],premioLinea:bingo?(cjDraft.premioLinea||0):undefined,premioBingo:bingo?(cjDraft.premioBingo||0):undefined,costePremio:cjDraft.tipo==='rifa'?(cjDraft.costePremio||0):undefined,mod:new Date().toISOString()};
   if(cjEditId) Object.assign(db.cajas.find(x=>x.id===cjEditId),data);
   else db.cajas.push(Object.assign({id:uid(),comisionId:c.id,creado:new Date().toISOString()},data));
   save(); closeModal('cajaModal'); render();
@@ -3268,6 +3283,7 @@ function cjNotaTxt(k,r){
   let t=`Caja «${k.nombre||'Caja'}»: cambio al empezar ${money(r.ini)} · al cerrar ${money(r.fin)} → cobrado ${money(r.recaudado)}`;
   if(r.tipo==='tickets'&&r.tickets) t+=` (según listados ${money(r.tickets)}${Math.abs(r.desc)>=0.01?' · '+descTxt(r.desc).toLowerCase():''})`;
   if(r.tipo==='barra'&&r.tickets) t+=` − tickets de listados ${money(r.tickets)} = barra ${money(r.barra)}`;
+  if(r.tipo==='rifa'&&r.costePremio) t+=` · premio ${money(r.costePremio)} → beneficio ${money(r.beneficio)}`;
   if(r.tipo==='bingo') t+=` · vendido ${money(r.ventas)} − premios ${money(r.premios)} (línea ${money(r.premLinea)} + bingo ${money(r.premBingo)})`;
   return t;
 }
