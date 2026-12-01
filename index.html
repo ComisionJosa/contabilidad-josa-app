@@ -389,6 +389,12 @@
   .ls-tar input{width:100%}
   .ls-tar-add{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
   .ls-tar-add button{padding:6px 10px;font-size:13px}
+  .ls-op{display:grid;grid-template-columns:1fr 40px;gap:6px;margin-bottom:6px;align-items:center} .ls-op input{width:100%}
+  .ls-add .ls-ops{flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:end;border-top:1px dashed var(--line);padding-top:8px}
+  .ls-add .ls-ops .t{font-size:12.5px;font-weight:700;color:var(--muted);align-self:center}
+  .ls-opkpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:-2px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .ls-opkpi .op{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:14px} .ls-opkpi .op b{font-size:16px}
+  .ls-opkpi .op.falta{border-color:var(--x-ambar2);color:var(--x-ambar2)}
   .ls-imp{text-align:right;white-space:nowrap} .ls-imp b{font-size:15px} .ls-imp small{display:block;font-size:11.5px;color:var(--muted)}
   .ls-imp .ok{color:var(--green);font-weight:800}
   .ls-acc{display:flex;gap:4px;justify-content:flex-end}
@@ -922,6 +928,11 @@
     <div class="ls-tar-add" id="lsTarAddL"></div>
     <div class="muted" style="font-size:12px;margin-top:6px">Ej: Adulto 17 € · Niño 8 € · Solo postre y café 3 € · Bebé 0 € (gratis). Si solo pones una, es el precio por persona.</div>
   </div>
+  <div class="field"><label>🍽️ Opciones a elegir (opcional)</label>
+    <div id="lsOpsL"></div>
+    <div class="ls-tar-add"><button type="button" class="ghost" onclick="lsOpNueva()">+ Añadir opción</button></div>
+    <div class="muted" style="font-size:12px;margin-top:6px">Si cada uno elige qué come (ej: Bocata de lomo · Tortilla · Perrito), ponlas aquí. Al apuntar a alguien dices cuántos de cada y arriba se ve el recuento.</div>
+  </div>
   <div class="field"><label>Nota (opcional)</label><textarea id="lsNotaL" rows="2" placeholder="Menú, hora, dónde se cobra…"></textarea></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal('listadoModal')">Cancelar</button><button class="primary" id="lsGuardarL">Guardar</button></div>
 </div></div>
@@ -931,6 +942,7 @@
   <h3>✏️ Editar apuntado</h3>
   <div class="field"><label>Nombre</label><input type="text" id="apNombre"></div>
   <div id="apTarifas"></div>
+  <div id="apOps"></div>
   <div class="field"><label>Se apuntó por</label><select id="apVia"></select></div>
   <div class="field"><label>Nota (opcional)</label><input type="text" id="apNota" placeholder="Ej: uno es celíaco, vienen a las 15:00…"></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal('apuntadoModal')">Cancelar</button><button class="primary" id="apGuardar">Guardar</button></div>
@@ -3387,10 +3399,21 @@ function lsPrecioTxt(l){
   const ts=lsTarifas(l), p=t=>lsNum(t.precio)?money(lsNum(t.precio)):'gratis';
   return ts.length===1?p(ts[0])+' por persona':ts.map(t=>t.nombre+' '+p(t)).join(' · ');
 }
+/* Opciones a elegir (Bocata / Tortilla / Perrito…): cada apunte dice cuántos de cada (g.op) */
+let lsOpDraft=[];
+function lsOps(l){ return Array.isArray(l&&l.opciones)?l.opciones:[]; }
+function lsOpG(l,g){ const o={}; lsOps(l).forEach(op=>o[op.id]=lsInt((g.op||{})[op.id])); return o; }
+function lsOpTxt(l,o){ return lsOps(l).filter(op=>o[op.id]).map(op=>o[op.id]+' × '+op.nombre).join(' · '); }
+function lsOpLeer(sel){ const o={}; document.querySelectorAll(sel).forEach(i=>{ const v=lsInt(i.value); if(v) o[i.dataset.o]=v; }); return o; }
+function lsOpCheck(l,op,per){ if(!lsOps(l).length) return true; const s=lsSuma(op);
+  if(s>per){ alert(`Has elegido ${s} platos pero son ${per} persona${per===1?'':'s'}.\nRevisa los números.`); return false; }
+  return true; }
 function lsTot(l){
-  const t={grupos:0,por:{},pagPor:{},total:0,cobrado:0,gPag:0,gMed:0,gNo:0};
+  const t={grupos:0,por:{},pagPor:{},total:0,cobrado:0,gPag:0,gMed:0,gNo:0,op:{},opElegidos:0};
+  lsOps(l).forEach(o=>t.op[o.id]=0);
   lsTarifas(l).forEach(x=>{ t.por[x.id]=0; t.pagPor[x.id]=0; });
   (l.gente||[]).forEach(g=>{ const x=lsGrupo(l,g), p=lsPag(l,g); t.grupos++;
+    const og=lsOpG(l,g); for(const k in og){ t.op[k]+=og[k]; t.opElegidos+=og[k]; }
     for(const k in x){ t.por[k]+=x[k]; t.pagPor[k]+=p[k]; }
     t.total+=lsImporte(l,x); t.cobrado+=lsImporte(l,p);
     const e=lsEstado(l,g); if(e==='pag') t.gPag++; else if(e==='med') t.gMed++; else t.gNo++; });
@@ -3446,12 +3469,16 @@ function renderListados(){
     <div class="ls-kpi"><div class="l">💶 Cobrado</div><div class="v" style="color:var(--green)">${money(t.cobrado)}</div><div class="s">💵 en efectivo${t.pasado?' · '+money(t.pasado)+' ya en Movimientos':''}</div></div>
     <div class="ls-kpi"><div class="l">⏳ Falta por cobrar</div><div class="v" style="color:${t.total-t.cobrado>0?'var(--x-ambar2)':'var(--green)'}">${money(t.total-t.cobrado)}</div><div class="s">de ${money(t.total)} en total</div></div>
   </div>`;
+  const ops=lsOps(l);
+  if(ops.length){ const sin=Math.max(0,t.personas-t.opElegidos);
+    html+=`<div class="ls-opkpi"><span class="muted" style="font-weight:700">🍽️ Pedidos:</span>${ops.map(o=>`<span class="op">${esc(o.nombre)} <b>${t.op[o.id]||0}</b></span>`).join('')}${sin?`<span class="op falta" title="Apuntados que todavía no han dicho qué quieren">❓ Sin elegir <b>${sin}</b></span>`:''}</div>`; }
   if(!ro){
     html+=`<div class="ls-add">
       <div class="nom"><label>Nombre (puedes escribir «Javi León + 4»)</label><input type="text" id="lsNombre" placeholder="Nombre y apellido…" autocomplete="off"></div>
       ${ts.map((tf,i)=>`<div><label>${esc(ts.length===1?'Personas':tf.nombre)}</label><input type="number" class="lsN" data-t="${tf.id}" min="0" step="1" value="${i?0:1}"></div>`).join('')}
       <div><label>Se apunta por</label><select id="lsVia">${Object.entries(LS_VIAS).map(([k,v])=>`<option value="${k}" ${lsVia===k?'selected':''}>${v}</option>`).join('')}</select></div>
       <button class="primary" onclick="lsAdd()">➕ Apuntar</button>
+      ${ops.length?`<div class="ls-ops"><span class="t">🍽️ ¿Qué quieren?</span>${ops.map(o=>`<div><label>${esc(o.nombre)}</label><input type="number" class="lsO" data-o="${o.id}" min="0" step="1" value="0"></div>`).join('')}</div>`:''}
     </div>`;
   }
   const q=normName(lsSearch);
@@ -3470,7 +3497,7 @@ function renderListados(){
       :`<b>${money(debe-pagado)}</b><small>${est==='med'?'falta · ya pagó '+money(pagado):'a pagar'}</small>`;
     return `<div class="ls-row ${est==='pag'?'pagado':(est==='med'?'parcial':'')}">
       <div class="ls-nom"><b>${esc(g.nombre||'(sin nombre)')}</b>${per>1?`<span class="ls-mas">+${per-1}</span>`:''}
-        <div class="meta">${esc(lsDetalle(l,x))} · ${LS_VIAS[g.via]||''}${g.nota?' · '+esc(g.nota):''}</div></div>
+        <div class="meta">${esc(lsDetalle(l,x))}${ops.length?(()=>{ const ot=lsOpTxt(l,lsOpG(l,g)), s=per-lsSuma(lsOpG(l,g)); return ' · 🍽️ '+(ot?esc(ot):'')+(s>0?`${ot?' · ':''}<span style="color:var(--x-ambar2)">${s} sin elegir</span>`:''); })():''} · ${LS_VIAS[g.via]||''}${g.nota?' · '+esc(g.nota):''}</div></div>
       <div class="ls-dots">${dots}</div>
       <div class="ls-imp">${imp}</div>
       <div class="ls-acc">${ro?'':`<button class="${est==='pag'?'ghost':'primary'} ls-todo" onclick="lsTodo('${g.id}')">${est==='pag'?'↩️ Deshacer':'💶 Cobrar todo'}</button><button class="icon-btn ghost" onclick="openApuntado('${g.id}')" title="Editar">✏️</button><button class="icon-btn danger" onclick="delApuntado('${g.id}')" title="Borrar">🗑️</button>`}</div>
@@ -3484,6 +3511,7 @@ function renderListados(){
     n.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); lsAdd(); } };
     n.oninput=()=>{ const p=lsParse(n.value,l); if(p.hay) document.querySelectorAll('.ls-add .lsN').forEach(i=>i.value=p.n[i.dataset.t]||0); };
     document.getElementById('lsVia').onchange=e=>{ lsVia=e.target.value; };
+    document.querySelectorAll('.ls-add input[type=number]').forEach(i=>i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); lsAdd(); } });
   }
 }
 function lsListado(){ const c=activa(); return c?lsActual(c):null; }
@@ -3494,11 +3522,13 @@ function lsAdd(){
   const cnt={}; document.querySelectorAll('.ls-add .lsN').forEach(i=>{ const v=lsInt(i.value); if(v) cnt[i.dataset.t]=v; });
   const per=lsSuma(cnt);
   if(per<1){ alert('Tiene que haber al menos una persona.'); return; }
+  const op=lsOpLeer('.ls-add .lsO'); if(!lsOpCheck(l,op,per)) return;
   const rep=(l.gente||[]).find(g=>normName(g.nombre)===normName(p.nombre));
   if(rep && !confirm(`«${rep.nombre}» ya está apuntado (${lsSuma(lsGrupo(l,rep))} personas).\n¿Apuntarlo otra vez como un apunte aparte?`)) return;
   if(!Array.isArray(l.gente)) l.gente=[];
-  l.gente.push({id:uid(),nombre:p.nombre,n:cnt,pag:{},via:lsVia,nota:'',creado:new Date().toISOString()});
-  save(); lsSearch=''; renderListados(); avisoBreve('✅ Apuntado: '+p.nombre+(per>1?' + '+(per-1):''));
+  const ap={id:uid(),nombre:p.nombre,n:cnt,pag:{},via:lsVia,nota:'',creado:new Date().toISOString()}; if(lsSuma(op)) ap.op=op;
+  l.gente.push(ap);
+  save(); lsSearch=''; renderListados(); avisoBreve('✅ Apuntado: '+p.nombre+(per>1?' + '+(per-1):'')+(lsSuma(op)?' · '+lsOpTxt(l,op):''));
   const nn=document.getElementById('lsNombre'); if(nn) nn.focus();
 }
 function lsDot(gid,tid,i){
@@ -3574,7 +3604,8 @@ function openListado(id){
   document.getElementById('lsFiestaL').value=l?(l.fiestaId||''):'';
   lsTarDraft=l?lsTarifas(l).map(t=>({id:t.id,nombre:t.nombre,precio:t.precio})):[{id:uid(),nombre:'Adulto',precio:''}];
   document.getElementById('lsNotaL').value=l?l.nota||'':'';
-  lsPintarTar(); showModal('listadoModal'); setTimeout(()=>document.getElementById('lsNomL').focus(),50);
+  lsOpDraft=lsOps(l).map(o=>({id:o.id,nombre:o.nombre}));
+  lsPintarTar(); lsPintarOps(); showModal('listadoModal'); setTimeout(()=>document.getElementById('lsNomL').focus(),50);
 }
 function lsPintarTar(){
   document.getElementById('lsTarifasL').innerHTML=lsTarDraft.map((t,i)=>`<div class="ls-tar">
@@ -3586,6 +3617,13 @@ function lsPintarTar(){
   document.getElementById('lsTarAddL').innerHTML=`<button type="button" class="ghost" onclick="lsTarNueva('','')">+ Añadir tarifa</button>`+
     LS_SUGER.filter(([n])=>!ya.includes(normName(n))).map(([n,p])=>`<button type="button" class="ghost" onclick="lsTarNueva('${n}','${p}')">+ ${n}${p===0?' (gratis)':''}</button>`).join('');
 }
+function lsPintarOps(){
+  document.getElementById('lsOpsL').innerHTML=lsOpDraft.map((o,i)=>`<div class="ls-op">
+    <input type="text" value="${esc(o.nombre||'')}" placeholder="Ej: ${['Bocata de lomo','Tortilla','Perrito'][i%3]}" oninput="lsOpDraft[${i}].nombre=this.value">
+    <button type="button" class="icon-btn danger" onclick="lsOpDraft.splice(${i},1);lsPintarOps()" title="Quitar opción">✕</button>
+  </div>`).join('');
+}
+function lsOpNueva(){ lsOpDraft.push({id:uid(),nombre:''}); lsPintarOps(); const fs=document.querySelectorAll('#lsOpsL .ls-op input'); if(fs.length) fs[fs.length-1].focus(); }
 function lsTarNueva(n,p){ lsTarDraft.push({id:uid(),nombre:n,precio:p}); lsPintarTar(); const fs=document.querySelectorAll('#lsTarifasL .ls-tar'); const r=fs[fs.length-1]; if(r) r.querySelector(n?'input[type=number]':'input').focus(); }
 function delListado(id){
   const l=(db.listados||[]).find(x=>x.id===id); if(!l) return;
@@ -3603,6 +3641,8 @@ function openApuntado(gid){
     <div><label>${esc(ts.length===1?'Personas':tf.nombre)} <span class="muted">(${lsNum(tf.precio)?money(lsNum(tf.precio)):'gratis'})</span>${i===0?' · contando a la persona':''}</label><input type="number" class="apN" data-t="${tf.id}" min="0" step="1" value="${x[tf.id]}"></div>
     <div><label>De ellos, ya han pagado</label><input type="number" class="apP" data-t="${tf.id}" min="0" step="1" value="${p[tf.id]}"></div>
   </div>`).join('');
+  const ops=lsOps(l), og=lsOpG(l,g);
+  document.getElementById('apOps').innerHTML=ops.length?`<div class="field"><label>🍽️ ¿Qué quieren?</label><div style="display:flex;gap:8px;flex-wrap:wrap">${ops.map(o=>`<div><label class="muted" style="font-size:12px">${esc(o.nombre)}</label><input type="number" class="apO" data-o="${o.id}" min="0" step="1" value="${og[o.id]}" style="width:90px"></div>`).join('')}</div></div>`:'';
   document.getElementById('apVia').value=g.via||'otro';
   document.getElementById('apNota').value=g.nota||'';
   showModal('apuntadoModal');
@@ -3655,6 +3695,9 @@ async function lsPdf(){
     const ts=lsTarifas(l), varias=ts.length>1;
     f('normal',10,[90,90,90]); const l1=doc.splitTextToSize([l.fecha?fmtFecha(l.fecha):'',fz,lsPrecioTxt(l)].filter(Boolean).join('  ·  '),W-2*M); doc.text(l1,M,y); y+=5*l1.length;
     const l2=doc.splitTextToSize(`${t.personas} personas${varias?' ('+lsDetalle(l,t.por)+')':''} · ${t.grupos} apuntes · total ${money(t.total)} · cobrado ${money(t.cobrado)} · falta ${money(t.total-t.cobrado)}`,W-2*M); doc.text(l2,M,y); y+=5*l2.length+2;
+    const ops=lsOps(l);
+    if(ops.length){ const sin=Math.max(0,t.personas-t.opElegidos); f('bold',11,[20,20,20]);
+      const l3=doc.splitTextToSize('Pedidos: '+ops.map(o=>o.nombre+' '+(t.op[o.id]||0)).join('  ·  ')+(sin?'  ·  sin elegir '+sin:''),W-2*M); doc.text(l3,M,y); y+=5.2*l3.length+1; }
     // Leyenda de los círculos (como en el listado): se tachan a boli al cobrar
     f('normal',8.5,[70,70,70]); let lx=M; doc.text('Tacha un círculo por cada uno que pague:',lx,y+2.2); lx+=doc.getTextWidth('Tacha un círculo por cada uno que pague:')+3;
     ts.forEach((tf,ti)=>{ const r=ti?1.6:1.9; doc.setDrawColor(70); doc.setLineWidth(0.3); if(ti) doc.setLineDashPattern([0.6,0.5],0); doc.circle(lx+r,y+1.4,r,'S'); doc.setLineDashPattern([],0);
@@ -3669,7 +3712,8 @@ async function lsPdf(){
     gente.forEach((g,i)=>{
       const x0=lsGrupo(l,g), p=lsPag(l,g), tot=lsSuma(x0), pp=lsSuma(p);
       const circ=[]; ts.forEach((tf,ti)=>{ for(let k=0;k<x0[tf.id];k++) circ.push({ti,k,pag:k<p[tf.id],txt:ti?(tf.nombre||'?').trim().charAt(0).toUpperCase():String(k+1)}); });
-      const lineas=Math.max(1,Math.ceil(circ.length/POR_FILA)), h=Math.max(varias?10:8.5,lineas*PASO+2.4);
+      const opT=ops.length?lsOpTxt(l,lsOpG(l,g)).replace(/ × /g,' '):'', det=[varias?lsDetalle(l,x0):'',opT].filter(Boolean).join(' · ');
+      const lineas=Math.max(1,Math.ceil(circ.length/POR_FILA)), h=Math.max(det?10:8.5,lineas*PASO+2.4);
       if(y+h>283){ doc.addPage(); y=14; cab(); }
       if(i%2){ doc.setFillColor(243,245,248); doc.rect(M,y,W-2*M,h,'F'); }
       let x=M;
@@ -3679,7 +3723,7 @@ async function lsPdf(){
       doc.setLineWidth(0.2); x+=cols[0][1];
       f('bold',10); const nom=doc.splitTextToSize((g.nombre||'')+(tot>1?'  ('+tot+')':''),cols[1][1]-3)[0]; doc.text(nom,x+2,y+5.4);
       if(tot>0&&pp>=tot){ const w=doc.getTextWidth(nom); doc.setDrawColor(120); doc.line(x+2,y+4,x+2+w,y+4); }
-      if(varias){ f('normal',7.5,[100,100,100]); doc.text(doc.splitTextToSize(lsDetalle(l,x0),cols[1][1]-3)[0]||'',x+2,y+8.8); }
+      if(det){ f('normal',7.5,[100,100,100]); doc.text(doc.splitTextToSize(det,cols[1][1]-3)[0]||'',x+2,y+8.8); }
       x+=cols[1][1];
       // los círculos: grandes para la primera tarifa (con su número), pequeños y a rayas para el resto (con su inicial); los ya pagados salen rellenos con ✓
       circ.forEach((o,j)=>{ const r=o.ti?2.1:2.55, cx=x+2+(j%POR_FILA)*PASO+2.6, cy=y+1.2+Math.floor(j/POR_FILA)*PASO+2.6;
@@ -4540,9 +4584,16 @@ document.getElementById('lsGuardarL').onclick=()=>{
     for(const t of quitadas){ const n=(old.gente||[]).reduce((s,g)=>s+lsGrupo(old,g)[t.id],0);
       if(n){ alert(`No se puede quitar la tarifa «${t.nombre}»: hay ${n} persona${n===1?'':'s'} apuntada${n===1?'':'s'} con ella.\nCámbialas antes con ✏️ en cada apunte.`); return; } }
   }
+  const opciones=lsOpDraft.map(o=>({id:o.id,nombre:String(o.nombre||'').trim()})).filter(o=>o.nombre);
+  const on=opciones.map(o=>normName(o.nombre)); if(on.some((n,i)=>on.indexOf(n)!==i)){ alert('Hay dos opciones con el mismo nombre.'); return; }
+  if(old){
+    const quitadas=lsOps(old).filter(o=>!opciones.some(x=>x.id===o.id)).map(o=>({o,n:(old.gente||[]).reduce((s,g)=>s+lsOpG(old,g)[o.id],0)})).filter(x=>x.n);
+    if(quitadas.length && !confirm(`Vas a quitar ${quitadas.map(x=>`«${x.o.nombre}» (${x.n} pedido${x.n===1?'':'s'})`).join(', ')}.\nEsas personas quedarán «sin elegir». ¿Seguir?`)) return;
+  }
   const data={nombre, fecha:document.getElementById('lsFechaL').value, fiestaId:document.getElementById('lsFiestaL').value,
-    tarifas:tar, nota:document.getElementById('lsNotaL').value.trim(), mod:new Date().toISOString()};
-  if(old){ Object.assign(old,data); (old.gente||[]).forEach(g=>{ for(const k in g.n) if(!tar.some(t=>t.id===k)){ delete g.n[k]; delete g.pag[k]; } }); }
+    tarifas:tar, opciones, nota:document.getElementById('lsNotaL').value.trim(), mod:new Date().toISOString()};
+  if(old){ Object.assign(old,data); (old.gente||[]).forEach(g=>{ for(const k in g.n) if(!tar.some(t=>t.id===k)){ delete g.n[k]; delete g.pag[k]; }
+    if(g.op){ for(const k in g.op) if(!opciones.some(o=>o.id===k)) delete g.op[k]; if(!lsSuma(g.op)) delete g.op; } }); }
   else { const n=Object.assign({id:uid(),comisionId:c.id,gente:[],creado:new Date().toISOString()},data); db.listados.push(n); lsSel=n.id; lsSearch=''; lsFiltro=''; }
   save(); closeModal('listadoModal'); render();
 };
@@ -4553,8 +4604,10 @@ document.getElementById('apGuardar').onclick=()=>{
   document.querySelectorAll('#apTarifas .apN').forEach(i=>{ const v=lsInt(i.value); if(v) n[i.dataset.t]=v; });
   document.querySelectorAll('#apTarifas .apP').forEach(i=>{ const v=Math.min(lsInt(i.value),n[i.dataset.t]||0); if(v) pag[i.dataset.t]=v; });
   if(lsSuma(n)<1){ alert('Tiene que haber al menos una persona.'); return; }
+  const op=lsOpLeer('#apOps .apO'); if(!lsOpCheck(l,op,lsSuma(n))) return;
   const antes=lsPagado(l,g);
   Object.assign(g,{nombre,n,pag,via:document.getElementById('apVia').value,nota:document.getElementById('apNota').value.trim()});
+  if(lsSuma(op)) g.op=op; else delete g.op;
   if(lsPagado(l,g)>antes) g.pagadoEl=new Date().toISOString();
   save(); closeModal('apuntadoModal'); renderListados();
 };
