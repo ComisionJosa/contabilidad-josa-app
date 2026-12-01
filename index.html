@@ -3405,6 +3405,28 @@ function lsOps(l){ return Array.isArray(l&&l.opciones)?l.opciones:[]; }
 function lsOpG(l,g){ const o={}; lsOps(l).forEach(op=>o[op.id]=lsInt((g.op||{})[op.id])); return o; }
 function lsOpTxt(l,o){ return lsOps(l).filter(op=>o[op.id]).map(op=>o[op.id]+' × '+op.nombre).join(' · '); }
 function lsOpLeer(sel){ const o={}; document.querySelectorAll(sel).forEach(i=>{ const v=lsInt(i.value); if(v) o[i.dataset.o]=v; }); return o; }
+/* Lee «3 perrazos y 2 tortilla» de la nota → {op:{perrazo:3,tortilla:2}, resto:''} (tolera plurales y una letra mal: «porrazos») */
+function lsLev(a,b){ const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 9; let p=[...Array(n+1).keys()];
+  for(let i=1;i<=m;i++){ const c=[i]; for(let j=1;j<=n;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p=c; } return p[n]; }
+function lsOpBusca(l,pal){
+  const w=normName(pal).replace(/(es|s)$/,''); if(w.length<3) return null;
+  return lsOps(l).find(o=>normName(o.nombre).split(' ').some(p=>{ p=p.replace(/(es|s)$/,''); if(p.length<3) return false;
+    return p===w || (w.length>=4&&p.startsWith(w)) || (p.length>=4&&w.startsWith(p)) || (p.length>=5&&w.length>=5&&lsLev(p,w)<=1); }))||null;
+}
+function lsOpDeNota(l,txt){
+  const op={}; let hay=false;
+  const resto=String(txt||'').replace(/(\d+)\s*(?:x\s*)?(?:de\s+)?([a-zA-ZñÑáéíóúÁÉÍÓÚüÜ]+)/g,(m,c,pal)=>{ const o=lsOpBusca(l,pal); if(!o) return m; hay=true; op[o.id]=(op[o.id]||0)+(+c); return ' '; })
+    .replace(/(^|\s)(y|e|,|\+|\/|-)(?=\s|$)/gi,' ').replace(/[\s,.;]+/g,' ').trim();
+  return hay?{op,resto}:null;
+}
+/* Al poner opciones en un listado: rellena los apuntes que aún no tienen pedido con lo escrito en su nota */
+function lsOpDeNotas(l){
+  let n=0; if(!lsOps(l).length) return 0;
+  (l.gente||[]).forEach(g=>{ if(g.op&&lsSuma(g.op)) return; const r=lsOpDeNota(l,g.nota); if(!r) return;
+    if(lsSuma(r.op)>lsSuma(lsGrupo(l,g))) return;   // no cuadra con las personas: se deja como estaba
+    g.op=r.op; g.nota=r.resto; n++; });
+  return n;
+}
 function lsOpCheck(l,op,per){ if(!lsOps(l).length) return true; const s=lsSuma(op);
   if(s>per){ alert(`Has elegido ${s} platos pero son ${per} persona${per===1?'':'s'}.\nRevisa los números.`); return false; }
   return true; }
@@ -4595,7 +4617,9 @@ document.getElementById('lsGuardarL').onclick=()=>{
   if(old){ Object.assign(old,data); (old.gente||[]).forEach(g=>{ for(const k in g.n) if(!tar.some(t=>t.id===k)){ delete g.n[k]; delete g.pag[k]; }
     if(g.op){ for(const k in g.op) if(!opciones.some(o=>o.id===k)) delete g.op[k]; if(!lsSuma(g.op)) delete g.op; } }); }
   else { const n=Object.assign({id:uid(),comisionId:c.id,gente:[],creado:new Date().toISOString()},data); db.listados.push(n); lsSel=n.id; lsSearch=''; lsFiltro=''; }
+  const leidos=old?lsOpDeNotas(old):0;
   save(); closeModal('listadoModal'); render();
+  if(leidos) avisoBreve(`🍽️ Leído de las notas: ${leidos} apunte${leidos===1?'':'s'} con su pedido`);
 };
 document.getElementById('apGuardar').onclick=()=>{
   const l=lsListado(); const g=l&&(l.gente||[]).find(x=>x.id===lsApEditId); if(!g) return;
