@@ -395,7 +395,8 @@
   .ls-opkpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:-2px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .ls-opkpi .op{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:14px} .ls-opkpi .op b{font-size:16px}
   .ls-opkpi .op.falta{border-color:var(--x-ambar2);color:var(--x-ambar2)}
-  .ls-kpis.venta{grid-template-columns:repeat(5,1fr)}
+  .ls-kpis.venta{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .ls-kpi.quedan .v{font-size:26px} .ls-kpi.quedan.poco{border-color:var(--x-ambar2)} .ls-kpi.quedan.poco .v{color:var(--x-ambar2)} .ls-kpi.quedan.cero{border-color:#e05252} .ls-kpi.quedan.cero .v{color:var(--x-rojo)}
   .ls-ent{display:inline-block;margin-left:6px;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:20px;background:var(--t-ambar);color:var(--x-ambar)}
   .ls-ent.si{background:var(--t-azul);color:var(--x-azul)}
   .ls-chk{display:flex;flex-direction:column;gap:3px;font-size:13.5px} .ls-chk label{display:flex;gap:6px;align-items:center;cursor:pointer;margin:0;font-size:13.5px;color:inherit}
@@ -937,6 +938,8 @@
     <div class="ls-tar-add" id="lsTarAddL"></div>
     <div class="muted" id="lsTarAyuda" style="font-size:12px;margin-top:6px">Ej: Adulto 17 € · Niño 8 € · Solo postre y café 3 € · Bebé 0 € (gratis). Si solo pones una, es el precio por persona.</div>
   </div>
+  <div class="field" id="lsHayW"><label>🧮 ¿Cuántos hay para vender? (opcional)</label><input type="number" id="lsHayL" min="0" step="1" placeholder="Ej: 100" style="max-width:160px">
+    <div class="muted" style="font-size:12px;margin-top:6px">Si lo pones, se ve cuántos quedan y avisa antes de pasarte.</div></div>
   <div class="field"><label id="lsOpsLbl">🍽️ Opciones a elegir (opcional)</label>
     <div id="lsOpsL"></div>
     <div class="ls-tar-add"><button type="button" class="ghost" onclick="lsOpNueva()">+ Añadir opción</button></div>
@@ -3405,6 +3408,15 @@ function lsPlural(nom,n){ nom=String(nom||'').toLowerCase(); if(n===1||/\s/.test
 function lsVenta(l){ return !!l&&l.tipo==='venta'; }
 function lsUd(l,n){ if(!lsVenta(l)) return n===1?'persona':'personas'; const ts=lsTarifas(l); return ts.length===1?lsPlural(ts[0].nombre,n):(n===1?'unidad':'unidades'); }
 function lsUdN(l,n){ return n+' '+lsUd(l,n); }
+function lsHay(l){ return lsVenta(l)?lsInt(l.hay):0; }
+function lsQuedan(l,t){ return lsHay(l)-(t||lsTot(l)).personas; }
+/* Aviso si al apuntar «extra» unidades más se pasa de las que hay. sinContar = apunte que se está editando (no contarlo dos veces) */
+function lsCheckHay(l,extra,sinContar){
+  const hay=lsHay(l); if(!hay) return true;
+  const ya=(l.gente||[]).filter(g=>g!==sinContar).reduce((s,g)=>s+lsSuma(lsGrupo(l,g)),0), q=hay-ya;
+  if(extra<=q) return true;
+  return confirm(q<=0?`⚠️ Ya no quedan: están reservados los ${hay}.\n¿Apuntar igualmente ${lsUdN(l,extra)}?`:`⚠️ Solo quedan ${q} y quieres apuntar ${extra}.\n¿Apuntar igualmente?`);
+}
 function lsOpIco(l){ return lsVenta(l)?'🎨':'🍽️'; }
 function lsIco(l,c){ if(lsVenta(l)) return '🛍️'; const f=((c&&c.fiestas)||[]).find(x=>x.id===l.fiestaId); return (f&&EMO[f.tipo])||'📋'; }
 function lsDetalle(l,o){
@@ -3493,7 +3505,7 @@ function renderListados(){
   if(!ls.length&&nTerm){ content.innerHTML=html+`<div class="card empty">No hay listados de fiestas en curso.<br><span class="muted">Los de las fiestas terminadas están guardados.</span><br><button style="margin-top:12px" onclick="lsVerTerm=true;lsSel='';renderListados()">📦 Ver los de fiestas terminadas (${nTerm})</button>${ro?'':' <button class="primary" style="margin-top:12px" onclick="openListado()">+ Nuevo listado</button>'}</div>`; return; }
   if(!ls.length){ content.innerHTML=html+`<div class="card empty">Todavía no hay ningún listado.<br>Crea uno por cada comida o cena (p. ej. «Comida de Halloween») o por cada cosa que vendáis (p. ej. «Calendarios 2027») y ve apuntando a la gente.${ro?'':'<br><button class="primary" style="margin-top:12px" onclick="openListado()">+ Nuevo listado</button>'}</div>`; return; }
   const l=lsActual(c), t=lsTot(l), ts=lsTarifas(l);
-  html+=`<div class="nt-chips" style="margin-bottom:10px">${ls.map(x=>{ const tt=lsTot(x); return `<button class="${x.id===l.id?'on':''} ${fiestaTerminada(c,x.fiestaId)?'term':''}" onclick="lsSel='${x.id}';lsSearch='';lsFiltro='';renderListados()">${esc(lsIco(x,c)+' '+x.nombre)} · ${tt.personas}</button>`; }).join('')}${nTerm?`<button class="term" onclick="lsVerTerm=!lsVerTerm;lsSel='';renderListados()">${lsVerTerm?'🙈 Esconder terminadas':'📦 Fiestas terminadas ('+nTerm+')'}</button>`:''}</div>`;
+  html+=`<div class="nt-chips" style="margin-bottom:10px">${ls.map(x=>{ const tt=lsTot(x); return `<button class="${x.id===l.id?'on':''} ${fiestaTerminada(c,x.fiestaId)?'term':''}" onclick="lsSel='${x.id}';lsSearch='';lsFiltro='';renderListados()">${esc(lsIco(x,c)+' '+x.nombre)} · ${lsHay(x)?'quedan '+Math.max(0,lsQuedan(x,tt)):tt.personas}</button>`; }).join('')}${nTerm?`<button class="term" onclick="lsVerTerm=!lsVerTerm;lsSel='';renderListados()">${lsVerTerm?'🙈 Esconder terminadas':'📦 Fiestas terminadas ('+nTerm+')'}</button>`:''}</div>`;
   if(fiestaTerminada(c,l.fiestaId)) html+=`<div class="banner filtro-aviso"><span>📦 Este listado es de <b>${esc(fNom(l.fiestaId))}</b>, que está terminada.</span>${ro?'':`<button onclick="setTerminada('${l.fiestaId}',false)">↩️ Volver a mostrar</button>`}</div>`;
   html+=`<div class="ls-head"><div style="flex:1 1 260px"><h3>${esc(l.nombre)}</h3>
       <div class="muted">${lsVenta(l)?'🛍️ Venta · ':''}${l.fecha?'📅 '+(lsVenta(l)?'entrega ':'')+fmtFecha(l.fecha)+(diasHasta(l.fecha)>=0?' ('+cuandoTxt(l.fecha)+')':'')+' · ':''}${esc(fNom(l.fiestaId)||'Sin fiesta')} · 💶 ${esc(lsPrecioTxt(l))}</div>
@@ -3506,6 +3518,7 @@ function renderListados(){
   html+=`<div class="ls-kpis ${ven?'venta':''}">
     <div class="ls-kpi"><div class="l">${ven?'🛍️ Reservados':'🙋 Apuntados'}</div><div class="v">${esc(lsUdN(l,t.personas))}</div><div class="s">${ts.length>1?esc(lsDetalle(l,t.por))+' · ':''}${t.grupos} ${ven?(t.grupos===1?'comprador':'compradores'):(t.grupos===1?'apunte':'apuntes')}</div></div>
     <div class="ls-kpi"><div class="l">✅ ${ven?'Pagados':'Han pagado'}</div><div class="v">${t.pagados} de ${t.personas}</div><div class="ls-prog"><span style="width:${pct}%"></span></div></div>
+    ${ven&&lsHay(l)?(()=>{ const q=lsQuedan(l,t), h=lsHay(l); return `<div class="ls-kpi quedan ${q<=0?'cero':(q<=Math.max(5,Math.round(h*0.1))?'poco':'')}"><div class="l">🧮 Quedan</div><div class="v">${q<0?'0':q}</div><div class="s">${q<0?`⚠️ ${-q} de más · `:''}de ${h} · reservados ${t.personas}</div><div class="ls-prog"><span style="width:${Math.min(100,Math.round(100*t.personas/h))}%;background:${q<=0?'#e05252':'var(--acc)'}"></span></div></div>`; })():''}
     ${ven?`<div class="ls-kpi"><div class="l">📦 Entregados</div><div class="v">${t.entregados} de ${t.personas}</div><div class="ls-prog"><span style="width:${pctE}%;background:var(--x-azul)"></span></div></div>`:''}
     <div class="ls-kpi"><div class="l">💶 Cobrado</div><div class="v" style="color:var(--green)">${money(t.cobrado)}</div><div class="s">💵 en efectivo${t.pasado?' · '+money(t.pasado)+' ya en Movimientos':''}</div></div>
     <div class="ls-kpi"><div class="l">⏳ Falta por cobrar</div><div class="v" style="color:${t.total-t.cobrado>0?'var(--x-ambar2)':'var(--green)'}">${money(t.total-t.cobrado)}</div><div class="s">de ${money(t.total)} en total</div></div>
@@ -3569,6 +3582,7 @@ function lsAdd(){
   const per=lsSuma(cnt);
   if(per<1){ alert(lsVenta(l)?'Pon cuántos.':'Tiene que haber al menos una persona.'); return; }
   const op=lsOpLeer('.ls-add .lsO'); if(!lsOpCheck(l,op,per)) return;
+  if(!lsCheckHay(l,per)) return;
   const rep=(l.gente||[]).find(g=>normName(g.nombre)===normName(p.nombre));
   if(rep && !confirm(`«${rep.nombre}» ya está apuntado (${lsUdN(l,lsSuma(lsGrupo(l,rep)))}).\n¿Apuntarlo otra vez como un apunte aparte?`)) return;
   if(!Array.isArray(l.gente)) l.gente=[];
@@ -3661,6 +3675,7 @@ function openListado(id){
   document.getElementById('lsNotaL').value=l?l.nota||'':'';
   lsOpDraft=lsOps(l).map(o=>({id:o.id,nombre:o.nombre}));
   lsTipoDraft=l&&l.tipo==='venta'?'venta':'comida';
+  document.getElementById('lsHayL').value=l&&l.hay?l.hay:'';
   lsTipoSet(lsTipoDraft,true); showModal('listadoModal'); setTimeout(()=>document.getElementById('lsNomL').focus(),50);
 }
 /* Cambia la ventana entre «Comida o cena» y «Venta / reservas» (solo textos y lo que sale por defecto) */
@@ -3669,6 +3684,7 @@ function lsTipoSet(t,inicio){
   document.querySelectorAll('#listadoModal .ls-tipo button').forEach(b=>b.classList.toggle('on',b.dataset.tipo===t));
   document.getElementById('lsTipoAyuda').textContent=ven?'Para cosas que vendéis y la gente reserva: calendarios, lotería, camisetas… Apuntas quién, cuántos, si ya ha pagado o paga al recogerlo, y si ya se lo has dado.':'Para comidas y cenas populares: quién se apunta, cuántos van y quién ha pagado.';
   document.getElementById('lsNomL').placeholder=ven?'Ej: Calendarios 2027':'Ej: Comida de Halloween';
+  document.getElementById('lsHayW').style.display=ven?'':'none';
   document.getElementById('lsFechaLbl').textContent=ven?'Día de entrega (opcional)':'Día de la comida / cena';
   document.getElementById('lsTarLbl').textContent=ven?'Qué se vende y a qué precio (€)':'Tarifas: lo que paga cada uno (€)';
   document.getElementById('lsTarAyuda').textContent=ven?'Ej: Calendario 5 €. Si vendéis varias cosas en el mismo listado, añade una línea por cada una (Calendario 5 € · Pack de 3 12 €).':'Ej: Adulto 17 € · Niño 8 € · Solo postre y café 3 € · Bebé 0 € (gratis). Si solo pones una, es el precio por persona.';
@@ -3817,7 +3833,7 @@ async function lsPdf(){
     });
     y+=3; if(y>280){ doc.addPage(); y=16; }
     doc.setDrawColor(30,41,59); doc.setLineWidth(0.5); doc.line(M,y,W-M,y); y+=5;
-    f('bold',10); doc.text(`TOTAL: ${lsUdN(l,t.personas)}${ven?' · '+t.grupos+' compradores · entregados '+t.entregados:''} · ${money(t.total)}`,M,y);
+    f('bold',10); doc.text(`TOTAL: ${lsUdN(l,t.personas)}${ven?' · '+t.grupos+' compradores · entregados '+t.entregados:''}${lsHay(l)?' · quedan '+Math.max(0,lsQuedan(l,t))+' de '+lsHay(l):''} · ${money(t.total)}`,M,y);
     const np=doc.getNumberOfPages();
     for(let i=1;i<=np;i++){ doc.setPage(i); f('normal',8,[120,120,120]); doc.text(`${l.nombre} · Comisión de Fiestas de Josa · ${new Date().toLocaleDateString('es-ES')}${np>1?'   ('+i+'/'+np+')':''}`,W/2,291,{align:'center'}); }
     const nombre='Listado - '+String(l.nombre||'').replace(/[\\/:*?"<>|]/g,'')+'.pdf';
@@ -4670,7 +4686,8 @@ document.getElementById('lsGuardarL').onclick=()=>{
     const quitadas=lsOps(old).filter(o=>!opciones.some(x=>x.id===o.id)).map(o=>({o,n:(old.gente||[]).reduce((s,g)=>s+lsOpG(old,g)[o.id],0)})).filter(x=>x.n);
     if(quitadas.length && !confirm(`Vas a quitar ${quitadas.map(x=>`«${x.o.nombre}» (${x.n} pedido${x.n===1?'':'s'})`).join(', ')}.\nEsas personas quedarán «sin elegir». ¿Seguir?`)) return;
   }
-  const data={nombre, tipo:ven?'venta':'comida', fecha:document.getElementById('lsFechaL').value, fiestaId:document.getElementById('lsFiestaL').value,
+  const hay=ven?lsInt(document.getElementById('lsHayL').value):0;
+  const data={nombre, tipo:ven?'venta':'comida', hay, fecha:document.getElementById('lsFechaL').value, fiestaId:document.getElementById('lsFiestaL').value,
     tarifas:tar, opciones, nota:document.getElementById('lsNotaL').value.trim(), mod:new Date().toISOString()};
   if(old){ Object.assign(old,data); (old.gente||[]).forEach(g=>{ for(const k in g.n) if(!tar.some(t=>t.id===k)){ delete g.n[k]; delete g.pag[k]; }
     if(g.op){ for(const k in g.op) if(!opciones.some(o=>o.id===k)) delete g.op[k]; if(!lsSuma(g.op)) delete g.op; } }); }
@@ -4688,6 +4705,7 @@ document.getElementById('apGuardar').onclick=()=>{
   if(lsSuma(n)<1){ alert(lsVenta(l)?'Pon cuántos.':'Tiene que haber al menos una persona.'); return; }
   if(lsVenta(l)){ const e=document.getElementById('apEnt').checked; if(e&&!g.entregado) g.entregado=new Date().toISOString(); if(!e) delete g.entregado; }
   const op=lsOpLeer('#apOps .apO'); if(!lsOpCheck(l,op,lsSuma(n))) return;
+  if(lsSuma(n)>lsSuma(lsGrupo(l,g)) && !lsCheckHay(l,lsSuma(n),g)) return;
   const antes=lsPagado(l,g);
   Object.assign(g,{nombre,n,pag,via:document.getElementById('apVia').value,nota:document.getElementById('apNota').value.trim()});
   if(lsSuma(op)) g.op=op; else delete g.op;
@@ -4701,6 +4719,7 @@ document.getElementById('lsPegarOk').onclick=()=>{
   const ya=new Set((l.gente||[]).map(g=>normName(g.nombre))); const rep=ls.filter(p=>ya.has(normName(p.nombre)));
   let lista=ls;
   if(rep.length){ const r=confirm(`${rep.length} ya estaban apuntados: ${rep.map(p=>p.nombre).slice(0,6).join(', ')}${rep.length>6?'…':''}.\n\nAceptar = no repetirlos · Cancelar = apuntarlos igualmente`); if(r) lista=ls.filter(p=>!ya.has(normName(p.nombre))); }
+  if(!lsCheckHay(l,lista.reduce((t,p)=>t+lsSuma(p.n),0))) return;
   if(!Array.isArray(l.gente)) l.gente=[];
   lista.forEach(p=>{ const n={}; for(const k in p.n) if(p.n[k]) n[k]=p.n[k]; l.gente.push({id:uid(),nombre:p.nombre,n,pag:{},via,nota:'',creado:new Date().toISOString()}); });
   save(); closeModal('lsPegarModal'); renderListados(); avisoBreve(`✅ ${lista.length} apuntes añadidos`);
